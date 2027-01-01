@@ -33,8 +33,8 @@ use function Livewire\on;
 
 #[ExtensionMeta(
     name: 'Domains',
-    description: 'Sell domains, move them here, and point them at a game server with one click.',
-    version: '1.0.1',
+    description: 'Sell domains from nine registrars, move them here, point them at a game server, or into the Cloudflare of the customer.',
+    version: '1.1.0',
     author: 'Bloxent by Zrzur',
     url: 'https://github.com/bloxent/paymenter-domains',
     icon: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4IiBmaWxsPSJub25lIj48bWFzayBpZD0iYyI+PHJlY3Qgd2lkdGg9IjEyOCIgaGVpZ2h0PSIxMjgiIGZpbGw9IiNmZmYiLz48cGF0aCBkPSJNODIgNjBMMTE4IDk1TDk5IDk4TDg5IDExNFoiIGZpbGw9IiMwMDAiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxOSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvbWFzaz48ZyBtYXNrPSJ1cmwoI2MpIj48cmVjdCB4PSI4IiB5PSIxOCIgd2lkdGg9IjExMiIgaGVpZ2h0PSI3OCIgcng9IjE3IiBmaWxsPSIjNTc1MTk5Ii8+PHBhdGggZD0iTTggNDJWMzVhMTcgMTcgMCAwIDEgMTctMTdIMTAzYTE3IDE3IDAgMCAxIDE3IDE3VjQyWiIgZmlsbD0iIzhFODdFMCIvPjxjaXJjbGUgY3g9IjI0IiBjeT0iMzAiIHI9IjQiIGZpbGw9IiNFQUU2RkMiLz48Y2lyY2xlIGN4PSIzNyIgY3k9IjMwIiByPSI0IiBmaWxsPSIjRUFFNkZDIi8+PGNpcmNsZSBjeD0iNTAiIGN5PSIzMCIgcj0iNCIgZmlsbD0iI0VBRTZGQyIvPjxwYXRoIGQ9Ik0xOCA2MUwyMy41IDc2TDI5IDYzTDM0LjUgNzZMNDAgNjEiIHN0cm9rZT0iI0VBRTZGQyIgc3Ryb2tlLXdpZHRoPSI1LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjxwYXRoIGQ9Ik01MSA2MUw1Ni41IDc2TDYyIDYzTDY3LjUgNzZMNzMgNjEiIHN0cm9rZT0iI0VBRTZGQyIgc3Ryb2tlLXdpZHRoPSI1LjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPjwvZz48cGF0aCBkPSJNODEgNjJMMTE3IDk2TDk5IDk4TDkwIDExNFoiIGZpbGw9IiNGMkFCNjIiIHN0cm9rZT0iI0YyQUI2MiIgc3Ryb2tlLXdpZHRoPSI3IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+PC9zdmc+',
@@ -52,15 +52,16 @@ class BloxentDomains extends Server
 
         return [
             ['name' => 'kind', 'type' => 'select', 'label' => 'Registrar', 'options' => array_map(fn (array $one): string => $one[0], Registrar::KINDS), 'required' => true, 'description' => 'You buy there with your own account and pay from your credit there.'],
-            ['name' => 'user', 'type' => 'text', 'label' => 'Name of your account', 'required' => false, 'description' => 'Openprovider, INWX, Namecheap and Enom: the name you sign in with.'],
-            ['name' => 'secret', 'type' => 'password', 'label' => 'Password or API key', 'required' => false, 'encrypted' => true, 'description' => 'Openprovider and INWX: the password. All others: the API key or token. It can spend your credit: give it to nobody.'],
+            ['name' => 'user', 'type' => 'text', 'label' => 'Name or number of your account', 'required' => false, 'description' => 'Openprovider, INWX, Namecheap and Enom: the name you sign in with. Domain Name API: the long number of the reseller. MyOrderBox: the number of the reseller. NameSilo, Dynadot and Internet.bs: leave it empty.'],
+            ['name' => 'secret', 'type' => 'password', 'label' => 'Password or API key', 'required' => false, 'encrypted' => true, 'description' => 'Openprovider and INWX: the password. All others: the API key or token. It can spend your credit: give it to nobody. Most registrars only answer when you have allowed the address of this shop there.'],
+            ['name' => 'code', 'type' => 'password', 'label' => 'Second secret', 'required' => false, 'encrypted' => true, 'description' => 'INWX: the secret of the app, when your account asks for a code. Dynadot: the API secret. Internet.bs: the password of the API. All others: leave it empty.'],
+            ['name' => 'customer', 'type' => 'text', 'label' => 'Number of the customer there', 'required' => false, 'validation' => 'nullable|digits_between:1,20', 'description' => 'Only MyOrderBox: the customer of yours under whom all domains shall lie. Make one for this shop there.'],
             ['name' => 'ip', 'type' => 'text', 'label' => 'Address of this shop', 'required' => false, 'validation' => 'nullable|ipv4', 'description' => 'Only Namecheap: the IPv4 address of this shop, the same that you allow there.'],
-            ['name' => 'code', 'type' => 'password', 'label' => 'Secret of the second step', 'required' => false, 'encrypted' => true, 'description' => 'Only INWX, when your account asks for a code of an app.'],
-            ['name' => 'address', 'type' => 'text', 'label' => 'Address of this shop on the internet', 'required' => false, 'description' => 'Only Namecheap: the IPv4 address you allowed there.'],
             ['name' => 'test', 'type' => 'checkbox', 'label' => 'Use the test system of the registrar', 'default' => false, 'required' => false, 'description' => 'Nothing is bought there. It needs an account of its own.'],
             ['name' => 'hosts', 'type' => 'text', 'label' => 'Name servers for new domains', 'required' => false, 'description' => 'Two or more with commas. Empty takes those of the registrar, and your customers can change records here.'],
             ['name' => 'page', 'type' => 'checkbox', 'label' => 'A page to look for domains, in the menu', 'default' => true, 'required' => false],
             ['name' => 'ideas', 'type' => 'checkbox', 'label' => 'Suggest names for game servers', 'default' => true, 'required' => false],
+            ['name' => 'cloud', 'type' => 'checkbox', 'label' => 'Customers may connect their own Cloudflare', 'default' => true, 'required' => false, 'description' => 'They type in a token of their own account. The domain is set up there, its records come along, and are still changed here.'],
             ['name' => 'loss', 'type' => 'checkbox', 'label' => 'Stop when a domain costs more than it was sold for', 'default' => true, 'required' => false, 'description' => 'It then waits for you in the admin area. Names with a price of their own always wait.'],
             ['name' => 'by', 'type' => 'placeholder', 'label' => new HtmlString('Bloxent by Zrzur. What was tried and what not stands in the '.$link('https://github.com/bloxent/paymenter-domains', 'description').'.')],
         ];
@@ -88,7 +89,7 @@ class BloxentDomains extends Server
         Gate::policy(Name::class, Policy::class);
         Gate::policy(Ending::class, Policy::class);
         $on = fn (string $key): bool => (bool) ($this->config($key) ?? true);
-        Set::$is = ['page' => $on('page'), 'loss' => $on('loss'), 'ideas' => $on('ideas')];
+        Set::$is = ['page' => $on('page'), 'loss' => $on('loss'), 'ideas' => $on('ideas'), 'cloud' => $on('cloud')];
 
         Route::middleware('web')->group(function (): void {
             if (Set::$is['page']) {
@@ -243,6 +244,7 @@ class BloxentDomains extends Server
                 }
             }
         }
+        $name?->cloud()->delete();
         $name?->update(['state' => Name::ENDED, 'was' => null, 'note' => null, 'code' => null]);
 
         return true;

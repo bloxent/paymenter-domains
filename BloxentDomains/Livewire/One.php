@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Attributes\Locked;
+use Paymenter\Extensions\Servers\BloxentDomains\Cloudflare;
 use Paymenter\Extensions\Servers\BloxentDomains\Keeper;
 use Paymenter\Extensions\Servers\BloxentDomains\Models\Ending;
 use Paymenter\Extensions\Servers\BloxentDomains\Models\Name;
@@ -17,6 +18,7 @@ use Paymenter\Extensions\Servers\BloxentDomains\Point;
 use Paymenter\Extensions\Servers\BloxentDomains\Records;
 use Paymenter\Extensions\Servers\BloxentDomains\Refused;
 use Paymenter\Extensions\Servers\BloxentDomains\Registrar;
+use Paymenter\Extensions\Servers\BloxentDomains\Set;
 use Paymenter\Extensions\Servers\BloxentDomains\Unsure;
 use Paymenter\Extensions\Servers\BloxentDomains\Word;
 
@@ -50,6 +52,15 @@ class One extends Component
 
     #[Locked]
     public string $play = '';
+
+    /** The token of their Cloudflare. It goes in once and never comes back. */
+    public string $token = '';
+
+    public string $home = '';
+
+    /** @var array<string, string> the accounts to choose from */
+    #[Locked]
+    public array $homes = [];
 
     public function mount(Service $service): void
     {
@@ -89,8 +100,9 @@ class One extends Component
 
             return true;
         } catch (Refused $e) {
-            in_array($e->reason, ['cannot', 'slow', 'locked', 'changed'], true) || report($e);
-            $this->notify(__('bxdomains::t.'.(in_array($e->reason, ['cannot', 'slow', 'locked', 'changed'], true) ? "no_{$e->reason}" : 'no')), 'error');
+            $known = in_array($e->reason, ['cannot', 'slow', 'locked', 'changed', 'token', 'nozone', 'cloud'], true);
+            $known || report($e);
+            $this->notify(__('bxdomains::t.'.($known ? "no_{$e->reason}" : 'no')), 'error');
         } catch (Unsure) {
             $this->notify(__('bxdomains::t.silent'), 'error');
         }
@@ -195,6 +207,10 @@ class One extends Component
         $this->does(function (Registrar $at, Name $name) use ($hosts): void {
             $at->hosts($name->name, $hosts);
             $name->update(['hosts' => $hosts]);
+            // Away from Cloudflare: then we do not need the key any longer.
+            if (($sky = $name->sky()) && ! array_intersect($sky->hosts, $hosts)) {
+                $sky->delete();
+            }
         }, 'saved');
         $this->hosts = implode("\n", $this->name()->hosts ?? []);
         $this->reset('rows', 'had', 'dns');
@@ -204,7 +220,13 @@ class One extends Component
     {
         $this->reset('rows', 'had', 'dns', 'play');
         $this->does(function (Registrar $at, Name $name): void {
-            $rows = $at->records($name->name);
+            if ($sky = $name->sky()) {
+                $its = $sky->opens($name->name);
+                $sky->update(['state' => $its->state(Cache::add("bxdomains:cloud:{$sky->id}", 1, 3600))]);
+                $rows = $its->records();
+            } else {
+                $rows = $at->records($name->name);
+            }
             $this->dns = $rows === null ? 'else' : 'here';
             $this->had = $this->rows = $rows ?? [];
         });
@@ -213,7 +235,7 @@ class One extends Component
     public function add(): void
     {
         if ($this->dns === 'here' && count($this->rows) < Records::MOST) {
-            $this->rows[] = ['name' => '', 'type' => 'A', 'value' => '', 'ttl' => 3600, 'prio' => 0];
+            $this->rows[] = ['name' => '', 'type' => 'A', 'value' => '', 'ttl' => 3600, 'prio' => 0] + ($this->name()->sky() ? ['proxy' => false] : []);
         }
     }
 
@@ -235,7 +257,7 @@ class One extends Component
             $new = [];
             $had = collect($this->had)->keyBy(fn (array $one): string => json_encode($one));
             foreach ($this->rows ?? [] as $row) {
-                $row = array_intersect_key((array) $row, array_flip(['name', 'type', 'value', 'ttl', 'prio']));
+                $row = array_intersect_key((array) $row, array_flip(['name', 'type', 'value', 'ttl', 'prio', 'proxy']));
                 $new[] = ['row' => $row, 'old' => $had->first(fn (array $one): bool => $one == $row)];
             }
             $clean = Records::all(array_column($new, 'row'), $name);
@@ -246,7 +268,7 @@ class One extends Component
 
             return;
         }
-        if ($this->does(fn (Registrar $at) => $at->write($name, $this->had, $clean), 'saved')) {
+        if ($this->does(fn (Registrar $at, Name $one) => ($one->sky()?->opens($name) ?? $at)->write($name, $this->had, $clean), 'saved')) {
             $this->had = $this->rows = $clean;
         }
     }
@@ -263,13 +285,65 @@ class One extends Component
 
             return;
         }
-        $this->does(function (Registrar $registrar) use ($name, $server, $at): void {
-            $had = $registrar->records($name) ?? throw new Refused('cannot');
+        $this->does(function (Registrar $registrar, Name $one) use ($name, $server, $at): void {
+            $keeps = $one->sky()?->opens($name) ?? $registrar;
+            $had = $keeps->records($name) ?? throw new Refused('cannot');
             [$rows, $this->play] = Point::put($had, $name, $at, $server);
-            $registrar->write($name, $had, $rows);
+            $keeps->write($name, $had, $rows);
             $this->dns = 'here';
             $this->had = $this->rows = $rows;
         }, 'pointed') || $this->play = '';
+    }
+
+    /** Into the customer's own Cloudflare, with everything that is there now. */
+    public function sky(): void
+    {
+        $this->resetErrorBag();
+        $token = trim($this->token);
+        if (! Set::$is['cloud'] || ! preg_match('/^[A-Za-z0-9_-]{30,200}$/', $token)) {
+            $this->addError('token', __('bxdomains::t.cloud_wrong'));
+
+            return;
+        }
+        $homes = null;
+        $done = $this->does(function (Registrar $at, Name $name) use ($token, &$homes): void {
+            $at->can('hosts') || throw new Refused('cannot');
+            $homes = Cloudflare::bring($name, $token, isset($this->homes[$this->home]) ? $this->home : '');
+        });
+        if (! $done) {
+            $this->reset('token', 'homes', 'home');
+
+            return;
+        }
+        $this->homes = $homes ?? [];
+        if (! $homes) {
+            $this->reset('token', 'home', 'rows', 'had', 'dns');
+            $this->hosts = implode("\n", $this->name()->refresh()->hosts ?? []);
+            $this->notify(__('bxdomains::t.cloud_done'));
+        }
+    }
+
+    /** Forgets the key. With $back the domain goes to the name servers it had before, too. */
+    public function part(bool $back = false): void
+    {
+        $sky = $this->name()->sky();
+        if (! $sky) {
+            return;
+        }
+        if ($back && count($sky->before ?? []) >= 2) {
+            $gone = $this->does(function (Registrar $at, Name $name) use ($sky): void {
+                $at->hosts($name->name, $sky->before);
+                $name->update(['hosts' => $sky->before]);
+                $sky->delete();
+            }, 'saved');
+            if (! $gone) {
+                return;
+            }
+        } else {
+            $sky->delete();
+        }
+        $this->reset('rows', 'had', 'dns', 'play');
+        $this->hosts = implode("\n", $this->name()->refresh()->hosts ?? []);
     }
 
     /** The new data of the owner also for this domain. */
@@ -296,6 +370,6 @@ class One extends Component
         $name = $this->name()->refresh();
         $can = fn (string $what): bool => rescue(fn () => $name->registrar()->can($what), false, false);
 
-        return view('bxdomains::one', ['name' => $name, 'paid' => $name->service->status === Service::STATUS_ACTIVE, 'can' => $can, 'mine' => $name->state === Name::RUNNING && $can('records') ? Point::servers(Auth::user()) : [], 'ending' => Ending::where('product_id', $name->service->product_id)->value('ending')]);
+        return view('bxdomains::one', ['name' => $name, 'sky' => $sky = $name->sky(), 'clouds' => Set::$is['cloud'] && $can('hosts'), 'paid' => $name->service->status === Service::STATUS_ACTIVE, 'can' => $can, 'mine' => $name->state === Name::RUNNING && ($sky || $can('records')) ? Point::servers(Auth::user()) : [], 'ending' => Ending::where('product_id', $name->service->product_id)->value('ending')]);
     }
 }

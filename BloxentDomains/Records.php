@@ -42,7 +42,9 @@ final class Records
         $type !== 'CNAME' || $name !== '@' || throw new Refused('cname');
         $type !== 'NS' || $name !== '@' || throw new Refused('ns');
 
-        return ['name' => $name, 'type' => $type, 'value' => $value, 'ttl' => min(86400, max(300, (int) ($row['ttl'] ?? 3600) ?: 3600)), 'prio' => in_array($type, ['MX', 'SRV'], true) ? $prio : 0];
+        return ['name' => $name, 'type' => $type, 'value' => $value, 'ttl' => min(86400, max(300, (int) ($row['ttl'] ?? 3600) ?: 3600)), 'prio' => in_array($type, ['MX', 'SRV'], true) ? $prio : 0]
+            // Only Cloudflare knows this: visitors come through its servers.
+            + (isset($row['proxy']) ? ['proxy' => $row['proxy'] && in_array($type, ['A', 'AAAA', 'CNAME'], true)] : []);
     }
 
     /** All together: an alias stands alone, and nothing is there twice. */
@@ -73,11 +75,12 @@ final class Records
     public static function change(array $had, array $new): array
     {
         $old = $now = [];
+        $key = fn (array $one): string => self::key($one)."|{$one['ttl']}|".(int) ($one['proxy'] ?? false);
         foreach ($had as $one) {
-            $old[self::key($one).'|'.$one['ttl']] = $one;
+            $old[$key($one)] = $one;
         }
         foreach ($new as $one) {
-            $now[self::key($one).'|'.$one['ttl']] = $one;
+            $now[$key($one)] = $one;
         }
 
         return [array_values(array_diff_key($old, $now)), array_values(array_diff_key($now, $old))];

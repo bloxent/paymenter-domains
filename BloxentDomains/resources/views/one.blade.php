@@ -16,7 +16,7 @@
         @elseif ($s === 'data' || $name->note === 'data') <p>{{ __('bxdomains::t.data_about') }}</p><div class="bx-fit"><a href="{{ route('bxdomains.mine') }}" wire:navigate><x-button.primary>{{ __('bxdomains::t.owner_do') }}</x-button.primary></a></div>
         @else <p>{{ __("bxdomains::t.about_$s") }}</p> @endif
     </section>
-    @if ($runs && $paid && $can('records'))
+    @if ($runs && $paid && ($sky || $can('records')))
         @if ($mine)
             <form wire:submit="point" class="bx-box bx-stack">
                 <div class="bx-stack is-close"><h2 class="bx-head">{{ __('bxdomains::t.point') }}</h2><p class="bx-quiet">{{ __('bxdomains::t.point_about') }}</p></div>
@@ -42,11 +42,34 @@
                                 <x-form.select :name="'rows.'.$i.'.type'" :label="__('bxdomains::t.r_field_type')" wire:model.live="rows.{{ $i }}.type">@foreach (Paymenter\Extensions\Servers\BloxentDomains\Records::TYPES as $type) <option>{{ $type }}</option> @endforeach</x-form.select>
                                 <x-form.input :name="'rows.'.$i.'.value'" :label="__('bxdomains::t.r_field_value')" wire:model="rows.{{ $i }}.value" dir="ltr" autocapitalize="none" :placeholder="['A' => '203.0.113.5', 'AAAA' => '2001:db8::5', 'SRV' => '5 25565 play.example.com', 'CAA' => '0 issue letsencrypt.org', 'TXT' => 'v=spf1 -all'][$row['type'] ?? 'A'] ?? 'host.example.com'" />
                                 @if (in_array($row['type'] ?? '', ['MX', 'SRV'], true)) <x-form.input type="number" min="0" max="65535" :name="'rows.'.$i.'.prio'" :label="__('bxdomains::t.r_field_prio')" wire:model="rows.{{ $i }}.prio" /> @endif
+                                @if ($sky && in_array($row['type'] ?? '', ['A', 'AAAA', 'CNAME'], true)) <label class="bxdomains-pick"><input type="checkbox" wire:model="rows.{{ $i }}.proxy"> <span>{{ __('bxdomains::t.r_field_proxy') }}</span></label> @endif
                             </div>
                             <div class="bx-row is-apart">@error("rows.$i") <p role="alert" class="bx-state is-bad">{{ $message }}</p> @else <span></span> @enderror <button type="button" class="bx-link" wire:click="drop({{ $i }})">{{ __('bxdomains::t.drop') }}</button></div>
                         </div>
                     @endforeach
                     <div class="bx-row"><div class="bx-fit"><x-button.primary type="submit" wire:loading.attr="disabled">{{ __('bxdomains::t.save') }}</x-button.primary></div><button type="button" class="bx-link" wire:click="add">{{ __('bxdomains::t.add') }}</button><button type="button" class="bx-link" wire:click="read">{{ __('bxdomains::t.undo') }}</button></div>
+                </form>
+            @endif
+        </section>
+    @endif
+    @if ($runs && $paid && ($sky || $clouds))
+        <section class="bx-box bx-stack">
+            <div class="bx-row is-apart"><h2 class="bx-head">{{ __('bxdomains::t.cloud') }}</h2>@if ($sky) <p class="bx-state {{ $sky->state === 'active' ? 'is-good' : 'is-wait' }}">{{ __('bxdomains::t.cloud_'.(['active' => 'on', 'moved' => 'moved'][$sky->state] ?? 'wait')) }}</p> @endif</div>
+            @if ($sky)
+                <p class="bx-quiet">{{ __('bxdomains::t.cloud_is') }}</p>
+                @if ($sky->left) <p class="bx-state is-wait">{{ trans_choice('bxdomains::t.cloud_left', $sky->left, ['count' => $sky->left]) }}</p> @endif
+                <div class="bx-row">
+                    @if (count($sky->before ?? []) >= 2) <div class="bx-fit"><x-button.secondary wire:click="part(true)" wire:loading.attr="disabled" wire:confirm="{{ __('bxdomains::t.cloud_back_sure') }}">{{ __('bxdomains::t.cloud_back') }}</x-button.secondary></div> @endif
+                    <button type="button" class="bx-link" wire:click="part" wire:confirm="{{ __('bxdomains::t.cloud_part_sure') }}">{{ __('bxdomains::t.cloud_part') }}</button>
+                </div>
+            @else
+                <p class="bx-quiet">{{ __('bxdomains::t.cloud_about') }}</p>
+                @unless ($can('records')) <p class="bx-state is-wait">{{ __('bxdomains::t.cloud_empty') }}</p> @endunless
+                <form wire:submit="sky" class="bx-stack">
+                    <x-form.input name="token" type="password" :label="__('bxdomains::t.cloud_token')" wire:model="token" maxlength="200" autocomplete="off" required />
+                    <p class="bx-quiet">{{ __('bxdomains::t.cloud_how') }}</p>
+                    @if ($homes) <x-form.select name="home" :label="__('bxdomains::t.cloud_home')" wire:model="home" required><option value=""></option>@foreach ($homes as $id => $one) <option value="{{ $id }}">{{ $one }}</option> @endforeach</x-form.select> @endif
+                    <div class="bx-fit"><x-button.secondary type="submit" wire:loading.attr="disabled">{{ __('bxdomains::t.cloud_do') }}</x-button.secondary></div>
                 </form>
             @endif
         </section>
@@ -68,5 +91,5 @@
             @if ($paid && $can('owner')) <section class="bx-box bx-stack" style="grid-column: 1 / -1"><div class="bx-stack is-close"><h2 class="bx-head">{{ __('bxdomains::t.owner') }}</h2><p class="bx-quiet">{{ __('bxdomains::t.person_about') }}</p></div><div class="bx-row"><a class="bx-link" href="{{ route('bxdomains.mine') }}" wire:navigate>{{ __('bxdomains::t.person_edit') }}</a><button type="button" class="bx-link" wire:click="person" wire:confirm="{{ __('bxdomains::t.person_sure') }}">{{ __('bxdomains::t.person_do') }}</button></div></section> @endif
         </div>
     @endif
-    <style>.bxdomains-row { display: grid; gap: .6rem; align-items: end } @media (min-width: 48rem) { .bxdomains-row { grid-template-columns: 1fr 7rem 2fr; } .bxdomains-row > :nth-child(4) { grid-column: 2 } }</style>
+    <style>.bxdomains-pick { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem } .bxdomains-row { display: grid; gap: .6rem; align-items: end } @media (min-width: 48rem) { .bxdomains-row { grid-template-columns: 1fr 7rem 2fr; } .bxdomains-row > :nth-child(4) { grid-column: 2 } .bxdomains-row > .bxdomains-pick { grid-column: 2 / -1 } }</style>
 </div>

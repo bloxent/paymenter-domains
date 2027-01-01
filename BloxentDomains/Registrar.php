@@ -17,6 +17,11 @@ abstract class Registrar
         'inwx' => ['INWX', Parts\Inwx::class],
         'namecheap' => ['Namecheap', Parts\Namecheap::class],
         'enom' => ['Enom', Parts\Enom::class],
+        'domainnameapi' => ['Domain Name API', Parts\DomainNameApi::class],
+        'namesilo' => ['NameSilo', Parts\NameSilo::class],
+        'dynadot' => ['Dynadot', Parts\Dynadot::class],
+        'myorderbox' => ['MyOrderBox (LogicBoxes, ResellerClub, NetEarthOne, Resell.biz)', Parts\MyOrderBox::class],
+        'internetbs' => ['Internet.bs', Parts\InternetBs::class],
         'hand' => ['Another one, I do it by hand', Parts\ByHand::class],
     ];
 
@@ -60,7 +65,7 @@ abstract class Registrar
     }
 
     /** The name in front of the domain, or @ for the domain itself. */
-    protected static function less(string $full, string $domain): string
+    public static function less(string $full, string $domain): string
     {
         $full = strtolower(rtrim($full, '.'));
 

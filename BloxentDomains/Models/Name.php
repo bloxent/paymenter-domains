@@ -6,6 +6,7 @@ use App\Models\Server;
 use App\Models\Service;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Paymenter\Extensions\Servers\BloxentDomains\Jobs\Keep;
 use Paymenter\Extensions\Servers\BloxentDomains\Refused;
 use Paymenter\Extensions\Servers\BloxentDomains\Registrar;
@@ -63,6 +64,19 @@ class Name extends Model
     public function registrar(): Registrar
     {
         return Registrar::of($this->server ?? throw new Refused('setup', 'The account of this domain is gone.'));
+    }
+
+    public function cloud(): HasOne
+    {
+        return $this->hasOne(Cloud::class);
+    }
+
+    /** The Cloudflare of the person this service belongs to now. A key never goes over to the next owner. */
+    public function sky(): ?Cloud
+    {
+        $one = $this->cloud()->first();
+
+        return $one && $one->user_id === $this->service->user_id ? $one : null;
     }
 
     public function shown(): string
